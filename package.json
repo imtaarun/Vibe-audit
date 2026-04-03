@@ -1,0 +1,53 @@
+{
+  "name": "vibe-audit",
+  "version": "0.1.0",
+  "description": "Static analysis tool that detects common AI/LLM-generated code problems in JS/TS projects",
+  "type": "module",
+  "bin": {
+    "vibe-audit": "./dist/index.js"
+  },
+  "main": "./dist/index.js",
+  "files": [
+    "dist",
+    "rules"
+  ],
+  "scripts": {
+    "build": "tsc",
+    "dev": "node --loader ts-node/esm src/index.ts",
+    "start": "node dist/index.js",
+    "prepublishOnly": "npm run build",
+    "bundle": "npm run build && ncc build dist/index.js -o bundle --no-source-map-register",
+    "exe": "npm run bundle && pkg bundle/index.js --targets node18-win-x64,node18-linux-x64,node18-macos-x64 --out-path executables"
+  },
+  "keywords": [
+    "ai",
+    "llm",
+    "static-analysis",
+    "security",
+    "typescript",
+    "linter"
+  ],
+  "author": "",
+  "license": "MIT",
+  "dependencies": {
+    "chalk": "^5.6.2",
+    "commander": "^12.1.0",
+    "ora": "^8.1.1",
+    "typescript": "^5.4.5"
+  },
+  "devDependencies": {
+    "@types/node": "^20.19.37",
+    "@vercel/ncc": "^0.38.3",
+    "@yao-pkg/pkg": "^5.12.0",
+    "ts-node": "^10.9.2"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "pkg": {
+    "assets": [
+      "rules/**/*"
+    ],
+    "outputPath": "executables"
+  }
+}

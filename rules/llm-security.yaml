@@ -1,0 +1,205 @@
+rules:
+  - id: llm-eval-usage
+    message: >
+      Use of eval() allows arbitrary code execution. LLMs frequently generate
+      eval() as a shortcut for dynamic behaviour — always replace it with a
+      safer alternative (e.g. JSON.parse, a lookup table, or Function constructor
+      only when absolutely necessary).
+    severity: ERROR
+    languages: [javascript, typescript]
+    patterns:
+      - pattern: eval(...)
+    metadata:
+      category: code-injection
+      confidence: HIGH
+      llm-failure-mode: eval-shortcut
+
+  - id: llm-hardcoded-api-key
+    message: >
+      Possible hardcoded API key or secret detected. LLMs routinely embed
+      placeholder secrets directly in source code. Move secrets to environment
+      variables or a secrets manager.
+    severity: ERROR
+    languages: [javascript, typescript]
+    patterns:
+      - pattern: |
+          const $VAR = "..."
+        metavariable-regex:
+          metavariable: $VAR
+          regex: (?i)(api[_-]?key|secret|token|password|passwd|auth[_-]?key|access[_-]?key|private[_-]?key|client[_-]?secret)
+      - pattern: |
+          let $VAR = "..."
+        metavariable-regex:
+          metavariable: $VAR
+          regex: (?i)(api[_-]?key|secret|token|password|passwd|auth[_-]?key|access[_-]?key|private[_-]?key|client[_-]?secret)
+      - pattern: |
+          $OBJ.$KEY = "..."
+        metavariable-regex:
+          metavariable: $KEY
+          regex: (?i)(api[_-]?key|secret|token|password|passwd|auth[_-]?key|access[_-]?key|private[_-]?key|client[_-]?secret)
+    metadata:
+      category: secrets
+      confidence: MEDIUM
+      llm-failure-mode: hardcoded-secrets
+
+  - id: llm-hardcoded-secret-value
+    message: >
+      String literal matches a common secret pattern (long hex/base64 string,
+      AWS/GCP/GitHub token prefix). LLMs often paste example keys verbatim.
+      Verify this is not a real credential.
+    severity: ERROR
+    languages: [javascript, typescript]
+    patterns:
+      - pattern: |
+          "$SECRET"
+        metavariable-regex:
+          metavariable: $SECRET
+          regex: >-
+            (AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z\-_]{35}|ghp_[0-9A-Za-z]{36}|gho_[0-9A-Za-z]{36}|sk-[0-9A-Za-z]{32,}|xox[baprs]-[0-9A-Za-z\-]{10,}|[0-9a-f]{32,64})
+    metadata:
+      category: secrets
+      confidence: MEDIUM
+      llm-failure-mode: hardcoded-secrets
+
+  - id: llm-sql-injection
+    message: >
+      SQL query built by string concatenation. LLMs frequently produce queries
+      like `"SELECT * FROM users WHERE id = " + userId`. Use parameterised queries
+      or a query builder instead.
+    severity: ERROR
+    languages: [javascript, typescript]
+    patterns:
+      - pattern: |
+          $QUERY + $VAR
+        metavariable-regex:
+          metavariable: $QUERY
+          regex: (?i)^\s*["'`](SELECT|INSERT|UPDATE|DELETE|DROP|CREATE|ALTER|EXEC|EXECUTE|UNION|REPLACE|MERGE)
+      - pattern: |
+          `...${...}...`
+        metavariable-regex:
+          metavariable: $QUERY
+          regex: (?i)(SELECT|INSERT|UPDATE|DELETE|DROP|CREATE|ALTER|EXEC|UNION|REPLACE)\s
+    metadata:
+      category: injection
+      confidence: HIGH
+      llm-failure-mode: sql-injection
+
+  - id: llm-math-random-security
+    message: >
+      Math.random() is not cryptographically secure. LLMs commonly use it to
+      generate tokens, session IDs, or OTPs. Use crypto.randomBytes() or
+      crypto.getRandomValues() instead.
+    severity: WARNING
+    languages: [javascript, typescript]
+    patterns:
+      - pattern: |
+          Math.random()
+        focus-metavariable: $X
+    metadata:
+      category: cryptography
+      confidence: MEDIUM
+      llm-failure-mode: weak-random
+
+  - id: llm-math-random-token
+    message: >
+      Math.random() used to generate what appears to be a token, ID, or secret.
+      This is not cryptographically secure — use crypto.randomBytes() instead.
+    severity: ERROR
+    languages: [javascript, typescript]
+    patterns:
+      - pattern: |
+          const $VAR = ...(Math.random())
+        metavariable-regex:
+          metavariable: $VAR
+          regex: (?i)(token|secret|key|id|otp|nonce|salt|password|session|csrf)
+      - pattern: |
+          let $VAR = ...(Math.random())
+        metavariable-regex:
+          metavariable: $VAR
+          regex: (?i)(token|secret|key|id|otp|nonce|salt|password|session|csrf)
+    metadata:
+      category: cryptography
+      confidence: HIGH
+      llm-failure-mode: weak-random
+
+  - id: llm-redos-nested-quantifiers
+    message: >
+      Regular expression with nested quantifiers detected (e.g. (a+)+).
+      This pattern can cause catastrophic backtracking (ReDoS) and is a
+      common LLM-generated mistake. Rewrite using atomic groups or possessive
+      quantifiers, or simplify the regex.
+    severity: WARNING
+    languages: [javascript, typescript]
+    patterns:
+      - pattern: |
+          /$REGEX/
+        metavariable-regex:
+          metavariable: $REGEX
+          regex: \([^)]*[+*][^)]*\)[+*?{]
+      - pattern: |
+          new RegExp("$REGEX")
+        metavariable-regex:
+          metavariable: $REGEX
+          regex: \([^)]*[+*][^)]*\)[+*?{]
+    metadata:
+      category: denial-of-service
+      confidence: MEDIUM
+      llm-failure-mode: catastrophic-regex
+
+  - id: llm-regex-email-catastrophic
+    message: >
+      Complex email-validation regex that may be vulnerable to ReDoS.
+      LLMs frequently generate overly complex email validators. Consider using
+      a well-tested library or a simple format check instead.
+    severity: WARNING
+    languages: [javascript, typescript]
+    patterns:
+      - pattern: |
+          /$REGEX/
+        metavariable-regex:
+          metavariable: $REGEX
+          regex: \[\^@\].*\+.*\[\^@\].*\+
+    metadata:
+      category: denial-of-service
+      confidence: MEDIUM
+      llm-failure-mode: catastrophic-regex
+
+  - id: llm-prototype-pollution
+    message: >
+      Possible prototype pollution: assigning to a property derived from user
+      input on an object may modify Object.prototype. LLMs sometimes generate
+      merge/extend utilities without this guard. Validate that the key is not
+      "__proto__", "constructor", or "prototype".
+    severity: ERROR
+    languages: [javascript, typescript]
+    patterns:
+      - pattern: |
+          $OBJ[$KEY] = $VALUE
+        metavariable-regex:
+          metavariable: $KEY
+          regex: (__proto__|constructor|prototype)
+    metadata:
+      category: injection
+      confidence: HIGH
+      llm-failure-mode: prototype-pollution
+
+  - id: llm-command-injection-exec
+    message: >
+      String concatenation passed to exec()/execSync(). LLMs frequently write
+      shell commands by concatenating user-controlled data. Use execFile() with
+      an argument array, or sanitise input carefully.
+    severity: ERROR
+    languages: [javascript, typescript]
+    patterns:
+      - pattern: |
+          exec($CMD + $VAR)
+      - pattern: |
+          execSync($CMD + $VAR)
+      - pattern: |
+          exec(`...$VAR...`)
+      - pattern: |
+          execSync(`...$VAR...`)
+    metadata:
+      category: code-injection
+      confidence: HIGH
+      llm-failure-mode: command-injection
